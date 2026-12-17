@@ -1,0 +1,34 @@
+name: Chatora message notifications
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: chatora-fcm-poll
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  send-pending-notifications:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install worker dependency
+        run: npm install --no-save google-auth-library@9
+
+      - name: Send pending FCM notifications
+        env:
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.CHATORA_FIREBASE_SERVICE_ACCOUNT }}
+        run: node .github/scripts/send-pending-notifications.cjs
+        
