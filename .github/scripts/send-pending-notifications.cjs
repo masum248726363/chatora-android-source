@@ -1,7 +1,6 @@
 const { GoogleAuth } = require('google-auth-library');
 
 const projectId = 'chatora-ddeb7';
-
 const serviceAccountText = process.env.GOOGLE_SERVICE_ACCOUNT_JSON;
 
 if (!serviceAccountText) {
@@ -170,14 +169,14 @@ async function main() {
 
       const chatId = parts[chatIndex + 1];
       const messageId = parts[parts.length - 1];
-      const fields = doc.fields || {};
 
+      if (!messageId) continue;
+
+      const fields = doc.fields || {};
       const senderUid = value(fields, 'senderId');
       const body = value(fields, 'text');
 
-      if (!messageId || !senderUid || !body) {
-        continue;
-      }
+      if (!senderUid || !body) continue;
 
       const conversation = await request(
         `/conversations/${encodeURIComponent(chatId)}`
@@ -198,9 +197,7 @@ async function main() {
 
       const receiverUid = members.find(uid => uid !== senderUid);
 
-      if (!receiverUid) {
-        continue;
-      }
+      if (!receiverUid) continue;
 
       const user = await request(
         `/users/${encodeURIComponent(receiverUid)}`
@@ -223,12 +220,39 @@ async function main() {
         senderName = value(profile.fields, 'name') || senderName;
       } catch (_) {}
 
+      // Re-check the message immediately before sending.
+      const latestMessage = await request(
+        `/conversations/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}`
+      );
+
+      const latestFields = latestMessage.fields || {};
+
+      // Already processed? Do not send again.
+      if (value(latestFields, 'notificationSent') === true) {
+        console.log(`Already processed: ${messageId}`);
+        continue;
+      }
+
+      // If the receiver has already seen it, skip the notification.
+      if (value(latestFields, 'status') === 'seen') {
+        await markSent(chatId, messageId);
+        console.log(`Skipped seen message: ${messageId}`);
+        continue;
+      }
+
+      // Use the latest message text, not the old query snapshot.
+      const latestBody = value(latestFields, 'text');
+
+      if (!latestBody) {
+        continue;
+      }
+
       const response = await sendFCM(token, {
         type: 'chat_message',
         chatId,
         senderUid,
         senderName,
-        body: String(body).slice(0, 300)
+        body: String(latestBody).slice(0, 300)
       });
 
       const responseText = await response.text();
@@ -271,4 +295,4 @@ main().catch(error => {
   console.error(error);
   process.exit(1);
 });
-          
+  
